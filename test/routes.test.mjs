@@ -2,10 +2,11 @@
 // Offline: nothing leaves this machine, nothing is signed.
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { Keypair } from "@stellar/stellar-sdk";
 import { decodePaymentRequiredHeader, encodePaymentSignatureHeader } from "@x402/core/http";
 import express from "express";
-import { LIFETIME_SECONDS, ROUTE, createRoutes } from "../src/routes.mjs";
+import { LIFETIME_SECONDS, ROUTE, TESTNETS, createRoutes } from "../src/routes.mjs";
 
 const USDC = {
   "stellar:testnet": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
@@ -79,19 +80,59 @@ for (const network of ["stellar:testnet", "stellar:pubnet"]) {
 
 test("a valid request with a payment is answered 200 and settled once", async () => {
   await withSeller("stellar:testnet", async ({ url, facilitator }) => {
-    const response = await pay(url, await challenge(url), JSON.stringify({ topic: "stellar" }));
+    const response = await pay(url, await challenge(url), JSON.stringify({ network: "sepolia" }));
     assert.equal(response.status, 200);
-    assert.equal((await response.json()).topic, "stellar");
+    const answer = await response.json();
+    assert.equal(answer.network, "sepolia");
+    assert.equal(answer.chainId, 11155111);
+    assert.ok(answer.faucets.length > 0);
     assert.deepEqual(facilitator.calls, { verify: 1, settle: 1 });
   });
 });
 
+test("the requests in wasit.config.json are the ones this route accepts and refuses", async () => {
+  const { endpoints } = JSON.parse(fs.readFileSync(new URL("../wasit.config.json", import.meta.url), "utf8"));
+  await withSeller("stellar:testnet", async ({ url, facilitator }) => {
+    assert.equal(endpoints[0].path, ROUTE);
+    assert.equal((await pay(url, await challenge(url), JSON.stringify(endpoints[0].body))).status, 200);
+    assert.equal((await pay(url, await challenge(url), JSON.stringify(endpoints[0].reject.body))).status, 400);
+    assert.equal(facilitator.calls.settle, 1, "only the accepted request is settled");
+  });
+});
+
+for (const [asked, expected] of [["  Base Sepolia ", "base-sepolia"], ["optimism_sepolia", "op-sepolia"], ["AMOY", "polygon-amoy"], ["stellar", "stellar-testnet"]]) {
+  test(`"${asked}" is understood as ${expected}`, async () => {
+    await withSeller("stellar:testnet", async ({ url }) => {
+      const response = await pay(url, await challenge(url), JSON.stringify({ network: asked }));
+      assert.equal(response.status, 200);
+      assert.equal((await response.json()).network, expected);
+    });
+  });
+}
+
+test("every testnet in the table has what the buyer pays for", () => {
+  for (const [id, testnet] of Object.entries(TESTNETS)) {
+    assert.ok(testnet.chainId === null ? testnet.networkPassphrase : Number.isInteger(testnet.chainId), id);
+    assert.ok(testnet.faucets.length > 0 && testnet.tips.length > 0, id);
+    for (const faucet of testnet.faucets) {
+      assert.equal(new URL(faucet.url).protocol, "https:", `${id}: ${faucet.name}`);
+      assert.ok(faucet.gives && faucet.needs, `${id}: ${faucet.name}`);
+    }
+  }
+  const ids = Object.values(TESTNETS).map((t) => t.chainId).filter((chainId) => chainId !== null);
+  assert.equal(new Set(ids).size, ids.length, "no chain ID twice");
+});
+
 const refused = [
-  ["the reject case (no topic)", JSON.stringify({ note: "no topic here" }), "application/json", 400],
-  ["an empty topic", JSON.stringify({ topic: "  " }), "application/json", 400],
+  ["the reject case (no network)", JSON.stringify({ note: "no network here" }), "application/json", 400],
+  ["an empty network", JSON.stringify({ network: "  " }), "application/json", 400],
+  ["a network that is not text", JSON.stringify({ network: 11155111 }), "application/json", 400],
+  ["an unknown network", JSON.stringify({ network: "no-such-testnet" }), "application/json", 404],
+  ["a name every JavaScript object has", JSON.stringify({ network: "constructor" }), "application/json", 404],
+  ["a retired network", JSON.stringify({ network: "goerli" }), "application/json", 410],
   ["a body that is not JSON", "{not json", "application/json", 400],
-  ["a body over 16 KB", JSON.stringify({ topic: "x".repeat(17 * 1024) }), "application/json", 413],
-  ["a body that is not sent as JSON", "topic=stellar", "application/x-www-form-urlencoded", 400],
+  ["a body over 16 KB", JSON.stringify({ network: "x".repeat(17 * 1024) }), "application/json", 413],
+  ["a body that is not sent as JSON", "network=sepolia", "application/x-www-form-urlencoded", 400],
 ];
 for (const [what, body, contentType, status] of refused) {
   test(`${what}: refused with ${status} after the payment is verified, and not settled`, async () => {

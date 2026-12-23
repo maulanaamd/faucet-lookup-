@@ -14,7 +14,7 @@
       "network": "stellar:testnet",
       "operatedByMe": true,
       "pinned": {
-        "payTo": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+        "payTo": "GADBMC23N4CV7S6M4YPOQC2Z3I5VSKX3ZKSQ3VYG6VDSIKBQTVWMP6H4",
         "asset": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA"
       }
     },
@@ -37,13 +37,13 @@
       "path": "/paid",
       "method": "POST",
       "body": {
-        "topic": "stellar"
+        "network": "sepolia"
       },
       "reject": {
         "body": {
-          "note": "no topic here"
+          "note": "no network here"
         },
-        "note": "a body without topic must be refused"
+        "note": "a body without network must be refused"
       }
     }
   ]
