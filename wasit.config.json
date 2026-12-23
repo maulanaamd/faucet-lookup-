@@ -37,13 +37,13 @@
       "path": "/paid",
       "method": "POST",
       "body": {
-        "topic": "stellar"
+        "network": "sepolia"
       },
       "reject": {
         "body": {
-          "note": "no topic here"
+          "note": "no network here"
         },
-        "note": "a body without topic must be refused"
+        "note": "a body without network must be refused"
       }
     }
   ]
